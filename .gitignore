@@ -1,0 +1,105 @@
+# ============================================
+# .gitignore para Mastodon EasyPanel Deployment
+# ============================================
+
+# Variables de entorno con datos sensibles
+.env.production
+.env.production.local
+.env
+
+# Credenciales de administrador
+admin_credentials.txt
+
+# Datos de PostgreSQL
+postgres14/
+postgresql-data/
+
+# Datos de Redis
+redis/
+
+# Datos de Elasticsearch
+elasticsearch/
+
+# Datos de MinIO
+minio/
+minio-data/
+
+# Volúmenes de Docker
+public/system/
+system/
+
+# Logs
+log/*.log
+*.log
+logs/
+
+# Archivos temporales
+tmp/
+*.tmp
+*.swp
+*.swo
+*~
+
+# Backups
+backup_*.sql
+*.backup
+backups/
+
+# SSL/TLS certificates (si los guardas localmente)
+*.pem
+*.key
+*.crt
+*.csr
+ssl/
+certs/
+
+# Node modules (si los hay)
+node_modules/
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db
+.Spotlight-V100
+.Trashes
+
+# IDE y editores
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+.project
+.settings/
+
+# Yarn
+.yarn/
+.yarnrc.yml
+
+# Ruby
+.bundle/
+vendor/bundle/
+
+# Configuraciones locales personalizadas
+docker-compose.override.yml
+docker-compose.local.yml
+
+# Assets precompilados (se generan en cada deploy)
+public/assets/
+public/packs/
+public/packs-test/
+
+# Archivos de sesión
+tmp/cache/
+tmp/pids/
+tmp/sessions/
+tmp/sockets/
+
+# Coverage reports
+coverage/
+
+# Test
+.rspec
+spec/examples.txt
+
+# Otros
+*.pid
+*.seed

@@ -1,0 +1,220 @@
+# Configuración de Nginx para Mastodon
+# Este archivo es para referencia si necesitas configurar Nginx manualmente
+# EasyPanel debería configurar esto automáticamente
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+upstream backend {
+    server mastodon-web:3000 fail_timeout=0;
+}
+
+upstream streaming {
+    server mastodon-streaming:4000 fail_timeout=0;
+}
+
+# Redirigir HTTP a HTTPS
+server {
+    listen 80;
+    listen [::]:80;
+    server_name mastodon.tudominio.com;
+    
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# Configuración HTTPS principal
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name mastodon.tudominio.com;
+
+    # Certificados SSL (Let's Encrypt)
+    ssl_certificate /etc/letsencrypt/live/mastodon.tudominio.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/mastodon.tudominio.com/privkey.pem;
+    
+    # Configuración SSL moderna y segura
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 10m;
+    
+    # HSTS (Strict Transport Security)
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    
+    # Otras cabeceras de seguridad
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "same-origin" always;
+
+    # Tamaños de archivos
+    client_max_body_size 99M;
+    
+    # Timeouts
+    proxy_connect_timeout 300;
+    proxy_send_timeout 300;
+    proxy_read_timeout 300;
+    send_timeout 300;
+
+    # Raíz del sitio (archivos estáticos si es necesario)
+    root /dev/null;
+
+    # Logs
+    access_log /var/log/nginx/mastodon_access.log;
+    error_log /var/log/nginx/mastodon_error.log;
+
+    # Keepalive
+    keepalive_timeout 70;
+
+    # Compresión
+    gzip on;
+    gzip_disable "msie6";
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 6;
+    gzip_buffers 16 8k;
+    gzip_http_version 1.1;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript image/svg+xml image/x-icon;
+
+    # Servir archivos estáticos directamente si están montados
+    # (opcional, Mastodon puede servir sus propios assets)
+    location ~ ^/(emoji|packs|sounds|system) {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        
+        # Si tienes los archivos montados localmente
+        # root /path/to/mastodon/public;
+        # try_files $uri @proxy;
+        
+        # Si no, proxy a backend
+        proxy_pass http://backend;
+    }
+
+    # API de Streaming (WebSocket)
+    location /api/v1/streaming {
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Proxy "";
+
+        # WebSocket support
+        proxy_pass http://streaming;
+        proxy_buffering off;
+        proxy_redirect off;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+
+        # Timeouts largos para mantener conexión WebSocket
+        proxy_read_timeout 7d;
+        proxy_send_timeout 7d;
+        
+        tcp_nodelay on;
+    }
+
+    # Todas las demás peticiones al backend web
+    location / {
+        try_files $uri @proxy;
+    }
+
+    location @proxy {
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Proxy "";
+        
+        proxy_pass_header Server;
+
+        proxy_pass http://backend;
+        proxy_buffering on;
+        proxy_redirect off;
+        proxy_http_version 1.1;
+        
+        # Cache de proxy (opcional)
+        # proxy_cache CACHE;
+        # proxy_cache_valid 200 7d;
+        # proxy_cache_valid 410 24h;
+        # proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        
+        tcp_nodelay on;
+    }
+
+    # Health check endpoint (opcional, para monitoreo)
+    location /health {
+        proxy_pass http://backend/health;
+        proxy_set_header Host $host;
+        access_log off;
+    }
+
+    # Deshabilitar logs para robots.txt y favicon
+    location = /robots.txt {
+        access_log off;
+    }
+
+    location = /favicon.ico {
+        access_log off;
+    }
+
+    # Error pages personalizadas (opcional)
+    error_page 500 502 503 504 /500.html;
+    location = /500.html {
+        root /path/to/mastodon/public;
+    }
+}
+
+# Configuración opcional de CDN/archivos estáticos
+# Si tienes un dominio separado para archivos (ej: files.tudominio.com)
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name files.tudominio.com;
+
+    ssl_certificate /etc/letsencrypt/live/files.tudominio.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/files.tudominio.com/privkey.pem;
+    
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+    
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    
+    location / {
+        # Proxy a MinIO directamente
+        proxy_pass http://mastodon-minio:9000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # Cache headers para archivos estáticos
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+}
+
+# ============================================
+# NOTAS DE CONFIGURACIÓN
+# ============================================
+
+# 1. Reemplaza "mastodon.tudominio.com" con tu dominio real
+# 2. Configura los certificados SSL con Let's Encrypt
+# 3. Ajusta las rutas de logs si es necesario
+# 4. Los nombres "mastodon-web" y "mastodon-streaming" deben coincidir
+#    con los nombres de tus contenedores o servicios
+# 5. Verifica que Docker puede resolver estos nombres (misma red)
+
+# Para generar certificados con Let's Encrypt:
+# certbot certonly --webroot -w /var/www/certbot -d mastodon.tudominio.com
+
+# Para renovar certificados automáticamente, agrega a crontab:
+# 0 0 * * * certbot renew --quiet --post-hook "systemctl reload nginx"
